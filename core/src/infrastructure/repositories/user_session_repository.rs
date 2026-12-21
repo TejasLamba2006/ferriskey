@@ -467,18 +467,42 @@ impl UserSessionRepository for PostgresUserSessionRepository {
         Ok(())
     }
 
-    async fn find_all_by_device(
+    async fn find_resumable_by_device(
         &self,
         device_session_id: Uuid,
         realm_id: Uuid,
+        active_sso_token_hash: Option<&str>,
+        limit: u64,
     ) -> Result<Vec<UserSession>, SessionError> {
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         let sessions = crate::entity::user_sessions::Entity::find()
-            .filter(crate::entity::user_sessions::Column::DeviceSessionId.eq(device_session_id))
-            .filter(crate::entity::user_sessions::Column::RealmId.eq(realm_id))
+            .from_raw_sql(sea_orm::Statement::from_sql_and_values(
+                sea_orm::DbBackend::Postgres,
+                r#"SELECT * FROM (
+  SELECT DISTINCT ON (user_id) *
+  FROM user_sessions
+  WHERE device_session_id = $1 AND realm_id = $2
+    AND sso_token_hash IS NOT NULL AND expires_at > NOW()
+    AND EXISTS (
+      SELECT 1 FROM users WHERE users.id = user_sessions.user_id AND users.enabled
+    )
+  ORDER BY user_id, (sso_token_hash = $3) DESC NULLS LAST, last_seen_at DESC NULLS LAST,
+    created_at DESC, id
+) AS best
+ORDER BY (sso_token_hash = $3) DESC NULLS LAST, last_seen_at DESC NULLS LAST,
+  created_at DESC, id
+LIMIT $4"#,
+                [
+                    device_session_id.into(),
+                    realm_id.into(),
+                    active_sso_token_hash.map(str::to_owned).into(),
+                    limit.into(),
+                ],
+            ))
             .all(&self.db)
             .await
             .map_err(|e| {
-                error!("Error listing the user sessions of a device: {:?}", e);
+                error!("Error listing the resumable sessions of a device: {:?}", e);
                 SessionError::NotFound
             })?;
 
@@ -507,15 +531,21 @@ mod tests {
     fn listing_is_always_bound_to_the_user_and_its_realm() {
         let sql = sql(&SessionFilter::default());
         assert!(
-            sql.contains(r#""user_sessions"."user_id" = '00000000-0000-0000-0000-000000000000'"#),
+            str::contains(
+                &sql,
+                r#""user_sessions"."user_id" = '00000000-0000-0000-0000-000000000000'"#
+            ),
             "{sql}"
         );
         assert!(
-            sql.contains(r#""user_sessions"."realm_id" = 'ffffffff-ffff-ffff-ffff-ffffffffffff'"#),
+            str::contains(
+                &sql,
+                r#""user_sessions"."realm_id" = 'ffffffff-ffff-ffff-ffff-ffffffffffff'"#
+            ),
             "{sql}"
         );
-        assert!(!sql.contains("ILIKE"), "{sql}");
-        assert!(!sql.contains(r#""persistent" ="#), "{sql}");
+        assert!(!str::contains(&sql, "ILIKE"), "{sql}");
+        assert!(!str::contains(&sql, r#""persistent" ="#), "{sql}");
     }
 
     #[test]
@@ -526,11 +556,11 @@ mod tests {
             ..SessionFilter::default()
         });
         assert!(
-            sql.contains(r#""user_sessions"."ip_address" ILIKE E'%10.\\%%'"#),
+            str::contains(&sql, r#""user_sessions"."ip_address" ILIKE E'%10.\\%%'"#),
             "{sql}"
         );
         assert!(
-            sql.contains(r#""user_sessions"."user_agent" ILIKE E'%fire\\_%'"#),
+            str::contains(&sql, r#""user_sessions"."user_agent" ILIKE E'%fire\\_%'"#),
             "{sql}"
         );
     }
@@ -542,7 +572,8 @@ mod tests {
             ..SessionFilter::default()
         });
         assert!(
-            sql.contains(
+            str::contains(
+                &sql,
                 r#"(("user_sessions"."ip_address" ILIKE E'%a\\%%') OR ("user_sessions"."user_agent" ILIKE E'%a\\%%'))"#
             ),
             "{sql}"
@@ -559,11 +590,17 @@ mod tests {
             ..SessionFilter::default()
         });
         assert!(
-            sql.contains(r#""user_sessions"."created_at" >= '2026-01-01 00:00:00.000000'"#),
+            str::contains(
+                &sql,
+                r#""user_sessions"."created_at" >= '2026-01-01 00:00:00.000000'"#
+            ),
             "{sql}"
         );
         assert!(
-            sql.contains(r#""user_sessions"."created_at" < '2026-02-01 00:00:00.000000'"#),
+            str::contains(
+                &sql,
+                r#""user_sessions"."created_at" < '2026-02-01 00:00:00.000000'"#
+            ),
             "{sql}"
         );
     }
@@ -590,7 +627,7 @@ mod tests {
             ..SessionFilter::default()
         });
         assert!(
-            sql.contains(r#""user_sessions"."persistent" = TRUE"#),
+            str::contains(&sql, r#""user_sessions"."persistent" = TRUE"#),
             "{sql}"
         );
     }

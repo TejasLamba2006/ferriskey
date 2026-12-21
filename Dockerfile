@@ -3,7 +3,7 @@ FROM rust:1.100.1-trixie@sha256:df62ac7989cb1de3fe91497ed50fdb5148534baafcb75bda
 WORKDIR /usr/local/src/ferriskey
 
 RUN cargo install cargo-chef --version 0.1.77 --locked && \
-    cargo install sqlx-cli --version 0.8.6 --no-default-features --features postgres --locked
+    cargo install sqlx-cli --version 0.9.0 --no-default-features --features postgres
 
 # ── Planner: analyse the workspace and produce recipe.json ────────────────────
 FROM chef AS planner
@@ -27,7 +27,7 @@ RUN cargo build --release --bin ferriskey-api
 # It has no shell and no package manager: every entrypoint used against these
 # images (`ferriskey-api`, `sqlx migrate run`) is an exec
 # of a binary on PATH, so nothing depends on /bin/sh.
-FROM gcr.io/distroless/cc-debian13:nonroot@sha256:08476c244888bfb425bae1ae4dd7c17f093e972aab8426883d97f3c6f280f7c1 AS runtime
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd AS runtime
 
 # distroless defaults WORKDIR to /home/nonroot; keep / as before.
 WORKDIR /
