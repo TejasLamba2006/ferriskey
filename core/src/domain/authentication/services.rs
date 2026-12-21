@@ -3224,7 +3224,7 @@ where
                 self.flow_recorder.record_step(
                     flow_id.clone(),
                     FlowStepName::TokenExchange,
-                    StepOutcome::failure(format!("{:?}", e)).with_duration(duration),
+                    StepOutcome::refused(&e).with_duration(duration),
                 );
                 self.flow_recorder.complete_flow(
                     flow_id.clone(),
@@ -3249,7 +3249,7 @@ where
                 self.flow_recorder.record_step(
                     flow_id.clone(),
                     FlowStepName::TokenExchange,
-                    StepOutcome::failure(format!("{:?}", e)).with_duration(duration),
+                    StepOutcome::refused(e).with_duration(duration),
                 );
                 self.flow_recorder.complete_flow(
                     flow_id.clone(),
@@ -3435,7 +3435,7 @@ where
         self.flow_recorder.record_step(
             flow_id.clone(),
             FlowStepName::TokenExchange,
-            StepOutcome::failure(format!("{:?}", error)).with_duration(duration),
+            StepOutcome::refused(error).with_duration(duration),
         );
         self.flow_recorder
             .complete_flow(flow_id, FlowStatus::Failure, duration, None);
@@ -4238,7 +4238,7 @@ where
                 self.flow_recorder.record_step(
                     flow_id.clone(),
                     FlowStepName::CredentialValidation,
-                    StepOutcome::failure(format!("{:?}", e)).with_duration(duration),
+                    StepOutcome::refused(&e).with_duration(duration),
                 );
                 e
             })?;
@@ -5872,7 +5872,7 @@ where
                 self.flow_recorder.record_step(
                     standalone_flow_id.clone(),
                     FlowStepName::TokenExchange,
-                    StepOutcome::failure(format!("{:?}", error)).with_duration(duration),
+                    StepOutcome::refused(error).with_duration(duration),
                 );
                 self.flow_recorder.complete_flow(
                     standalone_flow_id.clone(),
